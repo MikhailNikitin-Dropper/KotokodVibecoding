@@ -144,7 +144,7 @@ ol.steps.steps--tight li::before{flex-basis:32px;height:28px;font-size:13px;bord
 .code-head,.term-head{display:flex;align-items:center;gap:8px;padding:9px 16px;border-bottom:1px solid rgba(255,255,255,.12)}
 .ch-ico{flex:0 0 16px;width:16px;height:16px;color:var(--cyan)}
 .lang-badge{font:800 12px/1 var(--display);letter-spacing:.1em;text-transform:uppercase;color:var(--cyan)}
-.code-body{padding:14px 20px;font:500 15px/1.6 var(--mono);color:#E8EAFF;white-space:pre;overflow:auto;max-height:400px;tab-size:4;font-variant-ligatures:none}
+.code-body{padding:14px 20px;font:500 15px/1.6 var(--mono);color:#E8EAFF;white-space:pre;overflow:auto;max-height:440px;tab-size:4;font-variant-ligatures:none}
 .code-body .cm{color:#8C93C6}
 .code-body .st{color:#7FE3B4}
 .code-body .kw{color:#45D2F2;font-weight:700}
@@ -197,6 +197,9 @@ ol.steps.steps--tight li::before{flex-basis:32px;height:28px;font-size:13px;bord
 .chip--green{background:var(--ok-tint);color:var(--ok-ink)}
 .chip--gray{background:#EAECF4;color:var(--text)}
 .badge{display:inline-block;background:var(--cyan);color:var(--dark);font:800 15px/1 var(--display);text-transform:uppercase;letter-spacing:.06em;padding:8px 12px;border-radius:8px}
+
+/* Плотный режим (.is-dense) ставит скрипт, когда содержимое не влезает в рабочую область:
+   см. squeeze() — зазоры ужимаются пропорционально, шрифты и цвета не меняются. */
 
 /* Появление: только прозрачность и короткий сдвиг */
 .slide.active .info-card,.slide.active ul.clean li,.slide.active ol.steps li,.slide.active .grid-2>*,.slide.active .grid-3>*,.slide.active .agenda-row,.slide.active .kv-row{animation:reveal 450ms ease backwards}
@@ -1134,6 +1137,61 @@ Python 3.12.x</div>
   window.addEventListener('resize', fit);
   document.addEventListener('fullscreenchange', fit);
   fit();
+
+  /* ============ Плотный режим ============
+     Если содержимое слайда ниже рабочей области (720 − нижнее поле 74), зазоры ужимаются
+     пропорционально — шагами по 5 %, пока не влезет, но не меньше половины. Ужимаются:
+     зазоры flex/grid, внешние отступы сверху и снизу, внутренние — у блоков из BOX.
+     Шрифты, цвета и поля слайда не меняются. Низ считаем по раскладке (offsetTop),
+     поэтому сдвиг анимации не мешает. Повторяем, когда догрузятся шрифты. */
+  var BOX = '.agenda-row,.kv-row,.info-card,.ek-note,.prompt-card,.vs-col,.quiz-box,.quiz-reveal';
+  var squeezed = [];
+  function contentBottom(el){
+    var bottom = 0;
+    [].forEach.call(el.children, function(c){
+      var pos = getComputedStyle(c).position;
+      if (pos !== 'absolute' && pos !== 'fixed') bottom = Math.max(bottom, c.offsetTop + c.offsetHeight);
+    });
+    return bottom;
+  }
+  function squeezeOne(el){
+    var limit = el.clientHeight - parseFloat(getComputedStyle(el).paddingBottom);
+    if (contentBottom(el) <= limit + 1) return;
+    var plan = [];   // [элемент, свойство, исходное значение в px]
+    var take = function(n, prop){
+      var v = parseFloat(getComputedStyle(n).getPropertyValue(prop));
+      if (v > 0) plan.push([n, prop, v]);
+    };
+    take(el, 'row-gap');
+    [].forEach.call(el.querySelectorAll('*'), function(n){
+      var cs = getComputedStyle(n);
+      if (cs.position === 'absolute' || cs.position === 'fixed' || cs.display.indexOf('inline') === 0) return;
+      take(n, 'margin-top'); take(n, 'margin-bottom');
+      if (/flex|grid/.test(cs.display)) take(n, 'row-gap');
+      if (n.matches(BOX)) { take(n, 'padding-top'); take(n, 'padding-bottom'); }
+    });
+    plan.forEach(function(p){ if (squeezed.indexOf(p[0]) < 0) { squeezed.push(p[0]); p[0].__style = p[0].getAttribute('style'); } });
+    var used = 1;
+    for (var step = 1; step <= 10; step++) {
+      used = 1 - step * 0.05;
+      plan.forEach(function(p){ p[0].style.setProperty(p[1], (p[2] * used).toFixed(1) + 'px'); });
+      if (contentBottom(el) <= limit + 1) break;
+    }
+    el.classList.add('is-dense');
+    el.setAttribute('data-squeeze', used.toFixed(2));
+  }
+  function squeeze(){
+    squeezed.forEach(function(n){
+      if (n.__style == null) n.removeAttribute('style'); else n.setAttribute('style', n.__style);
+    });
+    squeezed = [];
+    [].forEach.call(document.querySelectorAll('.sl-body.is-dense'), function(el){
+      el.classList.remove('is-dense'); el.removeAttribute('data-squeeze');
+    });
+    [].forEach.call(document.querySelectorAll('.sl-body'), squeezeOne);
+  }
+  squeeze();
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(squeeze);
 
   function canvasPoint(e){
     var r = stage.getBoundingClientRect();
